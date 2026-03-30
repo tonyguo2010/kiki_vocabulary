@@ -1,0 +1,4 @@
+interface:
+  display_name: "Kiki Daily Vocabulary"
+  short_description: "Daily word practice for Kiki."
+  default_prompt: "Use $kiki-daily-vocabulary to run today's vocabulary practice for Kiki."
