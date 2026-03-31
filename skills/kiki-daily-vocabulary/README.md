@@ -21,6 +21,8 @@ This is an OpenClaw skill for Kiki's daily English vocabulary practice. It helps
 - 按词义对单词进行归类，并连接已经收录的近义词和同义词。
 - If a new word has no synonym yet, fetch one online and add it directly into the ledger.
 - 如果新录入单词还没有同义词，就联网找一个并直接写入词库。
+- Final email output includes part of speech, English meaning, synonyms or near-synonyms, memory hook, and example for each word.
+- 最终邮件里每个单词都会包含词性、英文词义、同义词或近义词、Memory Hook 和 Example。
 - Mix new words with review words to reduce forgetting.
 - 混合新词和复习词，降低遗忘速度。
 - Generate spelling, meaning, fill-in-the-blank, and sentence questions.
@@ -168,6 +170,16 @@ py .\skills\kiki-daily-vocabulary\scripts\vocabulary_ledger.py `
 - 脚本现在可以把到期复习集导出成 `json`、`markdown`、`email` 或 `jira`。
 - That makes it easy to switch later from a normal list to an email or Jira ticket.
 - 这样你之后从普通清单切换到电子邮件或 Jira ticket 会轻松很多。
+
+## Email Format | 邮件格式
+
+- In `email` export mode, every word includes:
+- 在 `email` 导出模式下，每个单词都包含：
+- `Part of Speech`
+- `English Meaning`
+- `Synonyms / Near-Synonyms`
+- `Memory Hook`
+- `Example`
 
 ## Notes | 说明
 

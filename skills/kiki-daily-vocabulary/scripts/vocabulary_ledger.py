@@ -18,12 +18,18 @@ from bs4 import BeautifulSoup
 FIELDNAMES = [
     "word",
     "meaning",
+    "part_of_speech",
+    "english_definition",
     "semantic_category",
     "synonyms",
     "near_synonyms",
+    "memory_hook",
+    "example",
     "synonym_source",
     "synonym_source_url",
     "synonym_added_date",
+    "details_source",
+    "details_source_url",
     "first_recorded_date",
     "last_practiced_date",
     "next_review_date",
@@ -213,6 +219,35 @@ def infer_semantic_category(word: str) -> str:
     return ""
 
 
+def build_memory_hook(word: str, row: Dict[str, str]) -> str:
+    category = row.get("semantic_category", "")
+    definition = row.get("english_definition", "")
+    example = row.get("example", "")
+
+    if category == "movement":
+        return f"Imagine acting out '{word}' with your whole body."
+    if category == "emotion":
+        return f"Picture a face that shows what '{word}' feels like."
+    if category == "food":
+        return f"Imagine holding or tasting '{word}' in real life."
+    if definition:
+        return f"Remember '{word}' as: {definition.split('.')[0].strip()}."
+    if example:
+        return f"Use the sentence with '{word}' to picture the situation."
+    return f"Say '{word}' out loud and connect it to one strong image."
+
+
+def preferred_part_of_speech(word: str) -> Optional[str]:
+    category = infer_semantic_category(word)
+    if category == "emotion":
+        return "adjective"
+    if category in {"movement", "daily action"}:
+        return "verb"
+    if category in {"food", "animal", "school", "family", "weather", "color", "size"}:
+        return "noun"
+    return None
+
+
 def calculate_next_review(current_date: date, stage: int) -> date:
     interval = REVIEW_INTERVALS.get(max(0, min(stage, max(REVIEW_INTERVALS))), 30)
     return current_date + timedelta(days=interval)
@@ -224,6 +259,44 @@ def get_row_map(rows: List[Dict[str, str]]) -> Dict[str, Dict[str, str]]:
 
 def fetch_synonym(word: str) -> Optional[Dict[str, str]]:
     return fetch_synonym_from_merriam(word) or fetch_synonym_from_datamuse(word)
+
+
+def fetch_word_details(word: str) -> Optional[Dict[str, str]]:
+    url = f"https://api.dictionaryapi.dev/api/v2/entries/en/{word}"
+    response = requests.get(url, timeout=20, headers={"User-Agent": USER_AGENT})
+    if response.status_code != 200:
+        return None
+
+    data = response.json()
+    if not isinstance(data, list) or not data:
+        return None
+
+    meanings = data[0].get("meanings") or []
+    preferred = preferred_part_of_speech(word)
+
+    if preferred:
+        ordered_meanings = sorted(
+            meanings,
+            key=lambda item: 0 if (item.get("partOfSpeech") or "").strip().lower() == preferred else 1,
+        )
+    else:
+        ordered_meanings = meanings
+    for meaning in ordered_meanings:
+        part_of_speech = (meaning.get("partOfSpeech") or "").strip()
+        definitions = meaning.get("definitions") or []
+        if not definitions:
+            continue
+        definition = (definitions[0].get("definition") or "").strip()
+        example = (definitions[0].get("example") or "").strip()
+        if part_of_speech or definition or example:
+            return {
+                "part_of_speech": part_of_speech,
+                "english_definition": definition,
+                "example": example,
+                "details_source": "Free Dictionary API",
+                "details_source_url": url,
+            }
+    return None
 
 
 def fetch_synonym_from_merriam(word: str) -> Optional[Dict[str, str]]:
@@ -348,6 +421,18 @@ def handle_record(args: argparse.Namespace) -> int:
         if args.source:
             row["source"] = args.source
 
+        if not row.get("part_of_speech") or not row.get("english_definition") or not row.get("example"):
+            details = fetch_word_details(entry.word)
+            if details:
+                if details.get("part_of_speech") and not row.get("part_of_speech"):
+                    row["part_of_speech"] = details["part_of_speech"]
+                if details.get("english_definition") and not row.get("english_definition"):
+                    row["english_definition"] = details["english_definition"]
+                if details.get("example") and not row.get("example"):
+                    row["example"] = details["example"]
+                row["details_source"] = details["details_source"]
+                row["details_source_url"] = details["details_source_url"]
+
         if args.fetch_synonyms and not row.get("synonyms"):
             synonym_data = fetch_synonym(entry.word)
             if synonym_data:
@@ -355,6 +440,9 @@ def handle_record(args: argparse.Namespace) -> int:
                 row["synonym_source"] = synonym_data["source"]
                 row["synonym_source_url"] = synonym_data["url"]
                 row["synonym_added_date"] = session_date.isoformat()
+
+        if not row.get("memory_hook"):
+            row["memory_hook"] = build_memory_hook(entry.word, row)
 
     row_map = get_row_map(rows)
     for row in rows:
@@ -392,12 +480,16 @@ def build_due_payload(rows: List[Dict[str, str]], session_date: date, limit: int
             {
                 "word": row["word"],
                 "meaning": row.get("meaning", ""),
+                "part_of_speech": row.get("part_of_speech", ""),
+                "english_definition": row.get("english_definition", ""),
                 "semantic_category": row.get("semantic_category", ""),
                 "first_recorded_date": row.get("first_recorded_date", ""),
                 "next_review_date": next_review,
                 "review_stage": row.get("review_stage", "0"),
                 "synonyms": parse_list_field(row.get("synonyms", "")),
                 "near_synonyms": parse_list_field(row.get("near_synonyms", "")),
+                "memory_hook": row.get("memory_hook", ""),
+                "example": row.get("example", ""),
             }
         )
 
@@ -434,6 +526,8 @@ def render_markdown(title: str, payload: Dict[str, object]) -> str:
     for item in due_reviews:
         lines.append(f"## {item['word']}")
         lines.append(f"- Meaning: {item['meaning'] or '(not set)'}")
+        lines.append(f"- Part of speech: {item['part_of_speech'] or '(not set)'}")
+        lines.append(f"- English definition: {item['english_definition'] or '(not set)'}")
         lines.append(f"- Category: {item['semantic_category'] or '(not set)'}")
         lines.append(f"- First recorded: {item['first_recorded_date'] or '(not set)'}")
         lines.append(f"- Due date: {item['next_review_date']}")
@@ -442,6 +536,8 @@ def render_markdown(title: str, payload: Dict[str, object]) -> str:
         lines.append(
             f"- Near-synonyms: {', '.join(item['near_synonyms']) if item['near_synonyms'] else '(none)'}"
         )
+        lines.append(f"- Memory Hook: {item['memory_hook'] or '(not set)'}")
+        lines.append(f"- Example: {item['example'] or '(not set)'}")
         lines.append("")
     return "\n".join(lines).rstrip()
 
@@ -460,11 +556,16 @@ def render_email(title: str, payload: Dict[str, object]) -> str:
 
     lines.append("Due review words:")
     for item in due_reviews:
-        lines.append(f"- {item['word']} ({item['meaning'] or 'meaning not set'})")
-        if item["synonyms"]:
-            lines.append(f"  Synonyms already learned: {', '.join(item['synonyms'])}")
-        if item["near_synonyms"]:
-            lines.append(f"  Near-synonyms already learned: {', '.join(item['near_synonyms'])}")
+        synonym_text = ", ".join(item["synonyms"]) if item["synonyms"] else "(none)"
+        near_text = ", ".join(item["near_synonyms"]) if item["near_synonyms"] else "(none)"
+        lines.append("")
+        lines.append(f"Word: {item['word']}")
+        lines.append(f"Part of Speech: {item['part_of_speech'] or 'not set'}")
+        lines.append(f"English Meaning: {item['english_definition'] or 'not set'}")
+        lines.append(f"Synonyms: {synonym_text}")
+        lines.append(f"Near-Synonyms: {near_text}")
+        lines.append(f"Memory Hook: {item['memory_hook'] or 'not set'}")
+        lines.append(f"Example: {item['example'] or 'not set'}")
     return "\n".join(lines)
 
 
@@ -484,12 +585,16 @@ def render_jira(title: str, payload: Dict[str, object]) -> str:
 
     for item in due_reviews:
         lines.append(f"* *{item['word']}* - {item['meaning'] or 'meaning not set'}")
+        lines.append(f"  * Part of speech: {item['part_of_speech'] or 'not set'}")
+        lines.append(f"  * English definition: {item['english_definition'] or 'not set'}")
         lines.append(f"  * Due date: {item['next_review_date']}")
         lines.append(f"  * Review stage: {item['review_stage']}")
         if item["synonyms"]:
             lines.append(f"  * Synonyms already learned: {', '.join(item['synonyms'])}")
         if item["near_synonyms"]:
             lines.append(f"  * Near-synonyms already learned: {', '.join(item['near_synonyms'])}")
+        lines.append(f"  * Memory Hook: {item['memory_hook'] or 'not set'}")
+        lines.append(f"  * Example: {item['example'] or 'not set'}")
     return "\n".join(lines)
 
 

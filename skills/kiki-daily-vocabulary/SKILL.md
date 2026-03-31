@@ -53,9 +53,13 @@ For every newly entered word, create or update a vocabulary record. Each record 
 
 - word
 - meaning
+- part_of_speech
+- english_definition
 - semantic_category
 - synonyms
 - near_synonyms
+- memory_hook
+- example
 - first_recorded_date
 - last_practiced_date
 - next_review_date
@@ -170,6 +174,14 @@ Synonyms already learned:
 Near-synonyms already learned:
 Contrast tip:
 ```
+
+When exporting for email, include these fields for every word:
+
+- part of speech
+- english definition
+- synonyms and near-synonyms
+- memory hook
+- example
 
 ## Review And Tracking
 
